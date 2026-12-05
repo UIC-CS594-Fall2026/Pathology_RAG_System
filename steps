@@ -1,0 +1,14 @@
+The steps
+#	Step
+1	Outer folders + placeholder files ← we're here
+2	Python venv + install dependencies
+3	Postgres + pgvector installed and a pathrag database running
+4	Pull llama3.2:3b in Ollama
+5	Data layer — download PathVQA, dedupe images, build pseudo-captions
+6	Embeddings — PLIP + CLIP on MPS, cached to disk
+7	Load Postgres, build HNSW / IVFFlat indexes
+8	Retrieval + RAG pipeline working end-to-end
+9	Evaluation experiments
+10	Streamlit demo app
+11	Documentation (README + docs/ + AI_USAGE.md)
+12	GitHub repo from template, push, record video, submit

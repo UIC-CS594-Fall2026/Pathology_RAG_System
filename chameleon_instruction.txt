@@ -1,0 +1,7 @@
+Nickname	uic-vectordb-class
+Abstract	This project supports graduate-level education and experimental research in vector database systems at the University of Illinois Chicago. Students in CS 594 (Vector Databases) develop and evaluate methods for high-dimensional similarity search, approximate nearest-neighbor indexing, vector retrieval, and related database operations.
+
+Students conduct independent course research projects requiring computational resources for constructing vector indexes, processing large embedding datasets, measuring query performance, and comparing alternative algorithms. Experiments examine retrieval accuracy, query latency, throughput, memory consumption, and scalability under different workloads and hardware configurations.
+
+Chameleon resources will provide a controlled environment for reproducible experimental evaluation. The project will use CPU-based servers, memory-intensive configurations, and GPU-equipped nodes where needed. Students will access the resources through a shared educational allocation managed by the course instructor.
+Tag	Computing Education — Seeding inclusive computing education for the next generation and all computer-science training

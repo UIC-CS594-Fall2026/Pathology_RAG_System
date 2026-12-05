@@ -1,0 +1,3 @@
+{"index": "idx_emb_plip_hnsw", "table": "emb_plip", "kind": "hnsw", "params": {"m": 16, "ef_construction": 64}, "build_seconds": 2.08, "size_bytes": 11722752, "size_mb": 11.18, "rows": 4288}
+{"index": "idx_emb_plip_ivfflat", "table": "emb_plip", "kind": "ivfflat", "params": {"lists": 100}, "build_seconds": 0.855, "size_bytes": 12312576, "size_mb": 11.74, "rows": 4288}
+{"index": "idx_emb_plip_hnsw", "table": "emb_plip", "kind": "hnsw", "params": {"m": 16, "ef_construction": 64}, "build_seconds": 2.142, "size_bytes": 11722752, "size_mb": 11.18, "rows": 4288}
