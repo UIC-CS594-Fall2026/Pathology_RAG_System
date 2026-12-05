@@ -61,32 +61,81 @@ def parse_conditions(spec: str) -> list[tuple[str, int]]:
     return out
 
 
-def build_question_set(conn, n_images: int, per_image: int,
-                       seed: int) -> list[dict]:
+def build_question_set(conn, n_images: int, per_image: int, seed: int,
+                       stratify: bool = True) -> list[dict]:
     """
     Sample held-out query images, then sample questions from each.
 
     Sampling questions per image rather than globally keeps the number of
     retrievals down (retrieval is per image, generation is per question)
     while still covering a spread of images.
+
+    STRATIFIED BY ANSWER TYPE
+    -------------------------
+    Results are reported separately for the yes/no and open-ended subsets,
+    so the SIZE of each subset determines the precision of each number.
+    Uniform sampling leaves those sizes to chance: at 300 questions the
+    yes/no count lands at 150 +/- 17 (binomial, 95%), and it differs from
+    run to run -- which quietly weakens every paired comparison (k
+    ablation, 3B vs 8B, caption strategy), because the conditions would no
+    longer be scored on identically-composed subsets.
+
+    Stratifying draws each image's questions alternately from its yes/no
+    and open-ended pools, then trims to an exact 50/50 balance overall.
+    Same cost, lower variance, reproducible subset sizes.
     """
     rng = random.Random(seed)
     images = R.sample_queries(conn, split="test", n=n_images, seed=seed)
-    items = []
+
+    yesno: list[dict] = []
+    openq: list[dict] = []
+
     for img in images:
-        qa = [r for r in R.fetch_qa(conn, img["image_id"])]
+        qa = R.fetch_qa(conn, img["image_id"])
         if not qa:
             continue
-        rng.shuffle(qa)
-        for rec in qa[:per_image]:
-            items.append({
+
+        pools = {True: [r for r in qa if r["is_yesno"]],
+                 False: [r for r in qa if not r["is_yesno"]]}
+        for pool in pools.values():
+            rng.shuffle(pool)
+
+        if stratify:
+            # Alternate between the two pools so a single image cannot
+            # contribute only yes/no questions when it has both kinds.
+            picked, want = [], per_image
+            toggle = True
+            while want > 0 and (pools[True] or pools[False]):
+                pool = pools[toggle] or pools[not toggle]
+                if not pool:
+                    break
+                picked.append(pool.pop())
+                want -= 1
+                toggle = not toggle
+        else:
+            merged = pools[True] + pools[False]
+            rng.shuffle(merged)
+            picked = merged[:per_image]
+
+        for rec in picked:
+            item = {
                 "image_id": img["image_id"],
                 "image_key": img["image_key"],
                 "question": rec["question"],
                 "gold": rec["answer"],
                 "is_yesno": rec["is_yesno"],
-            })
-    return items
+            }
+            (yesno if rec["is_yesno"] else openq).append(item)
+
+    if not stratify:
+        return yesno + openq
+
+    # Trim to an exact 50/50 balance. Dropping the surplus is preferable to
+    # keeping it: an unequal split is what we set out to avoid.
+    n = min(len(yesno), len(openq))
+    balanced = yesno[:n] + openq[:n]
+    rng.shuffle(balanced)
+    return balanced
 
 
 def main() -> int:
@@ -109,6 +158,9 @@ def main() -> int:
     ap.add_argument("--device", default="auto",
                     help="device for the text tower (only used when alpha<1)")
     ap.add_argument("--seed", type=int, default=594)
+    ap.add_argument("--no-stratify", action="store_true",
+                    help="disable yes/no vs open-ended balancing of the "
+                         "sampled questions (not recommended)")
     ap.add_argument("--tag", default="", help="suffix for the output files")
     args = ap.parse_args()
 
@@ -118,7 +170,9 @@ def main() -> int:
     keys, arr, _ = E.load(ROOT / "data" / "embeddings" / f"{model_key}.npz")
     key2vec = dict(zip(keys, arr))
 
-    items = build_question_set(conn, args.n_images, args.per_image, args.seed)
+    items = build_question_set(conn, args.n_images, args.per_image, args.seed,
+                               stratify=not args.no_stratify)
+    n_yn = sum(1 for i in items if i["is_yesno"])
     total = len(items) * len(conditions)
     print(f"\nmodel      : {args.model}")
     print(f"table      : {args.table}   caption: {args.caption_field}")
@@ -126,6 +180,8 @@ def main() -> int:
           f"({'image only' if args.alpha >= 1.0 else 'question only' if args.alpha <= 0.0 else 'fused image+question'})")
     print(f"questions  : {len(items):,}  ({args.n_images} images x "
           f"<={args.per_image})")
+    print(f"             {n_yn:,} yes/no  +  {len(items) - n_yn:,} open-ended"
+          f"{'   [stratified]' if not args.no_stratify else '   [UNSTRATIFIED]'}")
     print(f"conditions : {[c for c, _ in conditions]}")
     print(f"generations: {total:,}\n")
 
@@ -228,6 +284,8 @@ def main() -> int:
         "alpha": args.alpha,
         "n_images": args.n_images, "per_image": args.per_image,
         "n_questions": len(items), "seed": args.seed,
+        "n_yesno": n_yn, "n_open": len(items) - n_yn,
+        "stratified": not args.no_stratify,
         "elapsed_minutes": round(elapsed / 60, 2),
         "conditions": [s.as_dict() for s in ordered if s.n],
     }
