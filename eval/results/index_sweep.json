@@ -1,0 +1,69 @@
+{
+  "table": "emb_plip",
+  "n_vectors": 4288,
+  "split": "test",
+  "n_queries": 120,
+  "k": 10,
+  "seed": 594,
+  "indexes_present": [
+    "emb_plip_pkey",
+    "idx_emb_plip_hnsw"
+  ],
+  "rows": [
+    {
+      "mode": "exact",
+      "param": null,
+      "k": 10,
+      "n_queries": 120,
+      "recall_at_k": 1.0,
+      "is_ground_truth": true,
+      "p50_ms": 8.07,
+      "p95_ms": 10.23,
+      "mean_ms": 8.48
+    },
+    {
+      "mode": "hnsw",
+      "param": 10,
+      "k": 10,
+      "n_queries": 120,
+      "recall_at_k": 1.0,
+      "is_ground_truth": false,
+      "p50_ms": 8.16,
+      "p95_ms": 8.26,
+      "mean_ms": 8.16
+    },
+    {
+      "mode": "hnsw",
+      "param": 40,
+      "k": 10,
+      "n_queries": 120,
+      "recall_at_k": 1.0,
+      "is_ground_truth": false,
+      "p50_ms": 8.09,
+      "p95_ms": 8.21,
+      "mean_ms": 8.1
+    },
+    {
+      "mode": "hnsw",
+      "param": 100,
+      "k": 10,
+      "n_queries": 120,
+      "recall_at_k": 1.0,
+      "is_ground_truth": false,
+      "p50_ms": 8.1,
+      "p95_ms": 8.31,
+      "mean_ms": 8.14
+    },
+    {
+      "mode": "hnsw",
+      "param": 200,
+      "k": 10,
+      "n_queries": 120,
+      "recall_at_k": 1.0,
+      "is_ground_truth": false,
+      "p50_ms": 8.11,
+      "p95_ms": 8.29,
+      "mean_ms": 8.25
+    }
+  ]
+}

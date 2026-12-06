@@ -1,0 +1,30 @@
+# Exact versions this project was built, run and evaluated with, on
+# Python 3.11.16 / macOS 15 (Apple Silicon), 6 December 2026.
+#
+# Use this file if requirements.txt resolves to something that does not work:
+#
+#     pip install -r requirements-lock.txt
+#
+# requirements.txt is deliberately looser so the project still installs as
+# the ecosystem moves; this file is the guaranteed-working snapshot. The
+# figures in README section 7 were produced with exactly these versions.
+
+torch==2.15.0
+transformers==5.26.0
+datasets==5.2.0
+pillow==13.0.0
+numpy==2.4.6
+
+psycopg[binary]==3.3.9
+pgvector==0.5.1
+
+ollama==0.6.5
+
+pandas==3.1.2
+matplotlib==3.11.2
+
+streamlit==1.68.0
+
+pyyaml==6.0.4
+tqdm==4.70.1
+ImageHash==4.3.2

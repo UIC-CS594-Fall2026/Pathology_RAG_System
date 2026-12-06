@@ -285,9 +285,13 @@ with gen_ans:
             a.metric("With retrieval", with_ctx.output or "(empty)")
             b.metric("No context (control)", no_ctx.output or "(empty)")
             st.caption(
-                "The control sees the question only -- no image, no "
-                "retrieved evidence. If both answers agree, retrieval may "
-                "not have contributed anything for this question."
+                "**Neither column sees the image.** The generator is "
+                "text-only, so the image is used solely to *find* the "
+                "neighbours above -- it is a lookup key, not evidence. The "
+                "only difference between these two columns is whether those "
+                "retrieved captions are in the prompt: left has them, the "
+                "control has the question and nothing else. If both answers "
+                "agree, retrieval contributed nothing for this question."
             )
             if gold_qa:
                 match = [r["answer"] for r in gold_qa

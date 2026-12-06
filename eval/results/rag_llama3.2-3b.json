@@ -1,0 +1,77 @@
+{
+  "model": "llama3.2:3b",
+  "table": "emb_plip",
+  "caption_field": "pseudo_caption",
+  "mode": "exact",
+  "alpha": 1.0,
+  "n_images": 150,
+  "per_image": 2,
+  "n_questions": 292,
+  "seed": 594,
+  "n_yesno": 146,
+  "n_open": 146,
+  "stratified": true,
+  "elapsed_minutes": 28.07,
+  "conditions": [
+    {
+      "condition": "no_context",
+      "n": 292,
+      "yesno_n": 146,
+      "yesno_accuracy": 0.3425,
+      "open_n": 146,
+      "open_exact_match": 0.0137,
+      "open_token_f1": 0.022,
+      "overall_accuracy": 0.1781,
+      "unknown_rate": 0.0034,
+      "mean_latency_s": 0.584
+    },
+    {
+      "condition": "rag_k1",
+      "n": 292,
+      "yesno_n": 146,
+      "yesno_accuracy": 0.6438,
+      "open_n": 146,
+      "open_exact_match": 0.1781,
+      "open_token_f1": 0.2877,
+      "overall_accuracy": 0.411,
+      "unknown_rate": 0.0548,
+      "mean_latency_s": 0.942
+    },
+    {
+      "condition": "rag_k10",
+      "n": 292,
+      "yesno_n": 146,
+      "yesno_accuracy": 0.7329,
+      "open_n": 146,
+      "open_exact_match": 0.2329,
+      "open_token_f1": 0.2929,
+      "overall_accuracy": 0.4829,
+      "unknown_rate": 0.0651,
+      "mean_latency_s": 2.032
+    },
+    {
+      "condition": "rag_k3",
+      "n": 292,
+      "yesno_n": 146,
+      "yesno_accuracy": 0.6712,
+      "open_n": 146,
+      "open_exact_match": 0.1986,
+      "open_token_f1": 0.3042,
+      "overall_accuracy": 0.4349,
+      "unknown_rate": 0.0856,
+      "mean_latency_s": 1.024
+    },
+    {
+      "condition": "rag_k5",
+      "n": 292,
+      "yesno_n": 146,
+      "yesno_accuracy": 0.726,
+      "open_n": 146,
+      "open_exact_match": 0.1918,
+      "open_token_f1": 0.2863,
+      "overall_accuracy": 0.4589,
+      "unknown_rate": 0.089,
+      "mean_latency_s": 1.0
+    }
+  ]
+}
