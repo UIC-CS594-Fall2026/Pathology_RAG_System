@@ -221,6 +221,33 @@ detail.
   was checked to resolve to a file that exists, and the `--status` output quoted in §6
   was copied from an actual run rather than written from memory.
 
+### 13. Correcting the index-behaviour result — 6 Dec 2026
+- **Asked for:** I asked how to inspect the Postgres tables directly, to see the data
+  and understand what the database actually holds.
+- **What this uncovered:** running the similarity search by hand in `psql` with
+  `EXPLAIN ANALYZE` showed the sequential scan at 226 ms against HNSW's 10 ms. That
+  contradicted README §7.4, which claimed approximate indexing "provides no measurable
+  benefit at this corpus size".
+- **Both numbers turned out to be wrong, in opposite directions:**
+  - The 226 ms was an **artefact of `EXPLAIN ANALYZE`**, which instruments every plan
+    node; a sequential scan touches 4,288 rows where HNSW touches ~10, so almost all the
+    instrumentation cost landed on one side. Re-measured with `TIMING OFF`, the
+    sequential scan is 5.73 ms.
+  - The original §7.4 claim was wrong because every latency in it was measured
+    **client-side**, where an ~8 ms driver and socket round trip swamps the search
+    entirely. Server-side the index is **24.8x faster** (5.73 ms -> 0.23 ms).
+- **Produced:** server-side timing added to `eval/eval_index_sweep.py` (including a guard
+  that asserts the `hnsw` rows really planned an index scan rather than silently falling
+  back); §7.4 rewritten to report both measurement levels and to state the artefact
+  explicitly; limitation 2 rewritten; a new limitation 3 noting that 97% of observed
+  latency is overhead, so the latency figures describe this deployment rather than
+  pgvector.
+- **How I verified:** the corrected numbers come from a saved, re-runnable artifact
+  (`eval/results/index_sweep.json`) rather than an ad-hoc `psql` session, and the sweep
+  reports the speedup ratio itself so it cannot drift from the prose.
+- **Worth noting:** the assistant had written the original §7.4 claim, and found its own
+  error only because I asked an unrelated question about inspecting the database.
+
 ---
 
 ## Still to be logged

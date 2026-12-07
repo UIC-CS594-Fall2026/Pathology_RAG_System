@@ -7,3 +7,6 @@ __pycache__/
 *.npz
 .env
 .ipynb_checkpoints/
+chameleon_instruction
+project_description
+VIDEO_NOTES.md

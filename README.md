@@ -580,17 +580,16 @@ an abstention is more useful than a fabricated answer in a clinical-adjacent set
 [eval/eval_index_sweep.py](eval/eval_index_sweep.py); output saved to
 [eval/results/index_sweep.json](eval/results/index_sweep.json).
 
-| mode | parameter | recall@10 | p50 latency | p95 latency |
-|---|---|---|---|---|
-| exact (seq scan) | — | 1.0000 *(ground truth)* | 8.07 ms | 10.23 ms |
-| HNSW | `ef_search=10` | 1.0000 | 8.16 ms | 8.26 ms |
-| HNSW | `ef_search=40` | 1.0000 | 8.09 ms | 8.21 ms |
-| HNSW | `ef_search=100` | 1.0000 | 8.10 ms | 8.31 ms |
-| HNSW | `ef_search=200` | 1.0000 | 8.11 ms | 8.29 ms |
+Latency is reported at **two levels**, because they lead to opposite conclusions and
+only reporting both is honest:
 
-Recall for the exact row is 1.0000 by definition, not by measurement: it *is* the
-reference the approximate rows are scored against, obtained by disabling index scans
-for the transaction rather than by querying a second index.
+| mode | parameter | recall@10 | **server-side p50** | client-side p50 | ANN plan used |
+|---|---|---|---|---|---|
+| exact (seq scan) | — | 1.0000 *(ground truth)* | 5.73 ms | 8.66 ms | 0/120 |
+| HNSW | `ef_search=10` | 1.0000 | **0.23 ms** | 8.91 ms | 120/120 |
+| HNSW | `ef_search=40` | 1.0000 | 0.32 ms | 8.25 ms | 120/120 |
+| HNSW | `ef_search=100` | 1.0000 | 0.53 ms | 8.24 ms | 120/120 |
+| HNSW | `ef_search=200` | 1.0000 | 0.91 ms | 8.59 ms | 120/120 |
 
 Build cost:
 
@@ -599,15 +598,35 @@ Build cost:
 | HNSW (`m=16, ef_construction=64`) | 2.08 s | 11.18 MB |
 | IVFFlat (`lists=100`) | 0.85 s | 11.74 MB |
 
-**Approximate indexing provides no measurable benefit at this corpus size.** Recall is
-perfect at every setting and latency is indistinguishable from brute force — 4,288
-vectors × 512 dims is ~8.8 MB, small enough that a sequential scan is already trivial,
-and the ~8 ms observed is dominated by client round-trip rather than search. The index
-costs 11 MB and 2 s to build and buys nothing.
+**The index makes the search 24.8x faster and costs nothing in recall — but the
+application cannot feel it.** Server-side the search drops from 5.73 ms to 0.23 ms.
+End-to-end the same change is 0.97x, i.e. no change at all, because the ~8 ms the client
+observes is almost entirely driver overhead and socket round trip. The search was never
+the bottleneck at this scale.
 
-This is a real result rather than a disappointment: it locates the regime where ANN
-indexing starts to matter, which is well above 4,288 rows. Demonstrating the crossover
-requires a corpus this hardware cannot hold (§8).
+Three things follow, and they are the actual result of this experiment:
+
+1. **HNSW is free accuracy-wise here.** Recall is 1.0000 at every `ef_search` from 10 to
+   200. The approximation never approximates: with 4,288 vectors the graph search
+   reaches the true top-10 every time. The recall/speed trade-off that ANN indexes exist
+   to manage **is not being exercised** — that part does need a far larger corpus.
+2. **`ef_search` is pure cost at this size.** Server time rises monotonically
+   (0.23 → 0.91 ms) across the sweep while recall stays pinned at 1.0000, so the lowest
+   setting is the correct one. Tuning it upward buys nothing.
+3. **Optimising the index would be the wrong next step.** 97% of the observed per-query
+   latency is overhead outside the search. Batching queries or moving the client into
+   the same process would help; a better index would not.
+
+#### A measurement artefact worth recording
+
+The first attempt at this used plain `EXPLAIN ANALYZE` and reported the sequential scan
+at **226 ms** against HNSW's 10 ms — an apparent 22x gap in the same direction, which
+looked like confirmation. It was an artefact: `EXPLAIN ANALYZE` instruments every plan
+node, and a sequential scan touches 4,288 rows where the HNSW path touches ~10, so the
+instrumentation overhead lands almost entirely on one side. Re-measuring with
+`EXPLAIN (ANALYZE, TIMING OFF)` put the sequential scan at 5.73 ms. The script uses
+`TIMING OFF` for this reason, and also asserts that the `hnsw` rows really did plan an
+index scan (120/120 above) rather than silently falling back to a scan.
 
 ---
 
@@ -618,44 +637,50 @@ requires a corpus this hardware cannot hold (§8).
    is grammatical but not fluent (*"This occur in the liver"* — verbs are not conjugated).
    A genuine caption corpus would almost certainly change the results.
 
-2. **The corpus is too small for the vector-database question.** 2,599 indexed images
-   cannot demonstrate ANN scaling behaviour (§7.4): recall is perfect at every setting
-   and latency is indistinguishable from brute force, so the index/recall trade-off this
-   course is about is not actually exercised. Showing the crossover needs a corpus
-   roughly two orders of magnitude larger than this hardware holds, which is what the
-   Chameleon allocation would have been for. **That experiment was not implemented or
-   run**, and the conclusion in §7.4 is therefore bounded to this corpus size.
+2. **The corpus is too small to exercise the recall/speed trade-off.** 2,599 indexed
+   images is enough to show HNSW is 24.8x faster at the search (§7.4) but not enough to
+   make it *lose* anything: recall is 1.0000 at every `ef_search` setting from 10 to 200.
+   The trade-off ANN indexes exist to manage therefore never appears, and no statement
+   about where the crossover lies can be supported by this data. Showing it needs a
+   corpus roughly two orders of magnitude larger than this hardware holds, which is what
+   the Chameleon allocation would have been for. **That experiment was not implemented or
+   run.**
 
-3. **Retrieval quality is moderate.** answer-present@10 of 0.587 means ~41% of
+3. **Per-query latency is dominated by overhead, not search.** 97% of the ~8 ms a client
+   observes is driver and round-trip cost (§7.4). Every latency figure in this report is
+   therefore a measurement of this deployment, not of pgvector, and would not transfer to
+   a setup with connection pooling or an in-process client.
+
+4. **Retrieval quality is moderate.** answer-present@10 of 0.587 means ~41% of
    open-ended questions have *no* supporting evidence in the retrieved captions. PLIP
    was trained on pathology images shared on social media; PathVQA images are textbook
    figures with annotations, arrows and panel layouts — a real domain shift.
 
-4. **Similarity scores are compressed.** PLIP similarities occupy a narrow 0.85–0.95
+5. **Similarity scores are compressed.** PLIP similarities occupy a narrow 0.85–0.95
    band, so absolute scores are weak evidence of relevance and thresholding is unsafe.
 
-5. **Description quality is not measured automatically.** There is no ground-truth
+6. **Description quality is not measured automatically.** There is no ground-truth
    caption to compare against — that is the premise of the project. Assessing
    `describe()` output requires a human rubric or an LLM judge; neither was run.
 
-6. **Generator is small.** `llama3.2:3b` was chosen for an 8 GB machine. The 3B-vs-8B
+7. **Generator is small.** `llama3.2:3b` was chosen for an 8 GB machine. The 3B-vs-8B
    comparison is scaffolded (`--model`) but was not run at scale.
 
-7. **Sampling is stratified only by answer type.** No stratification by organ system,
+8. **Sampling is stratified only by answer type.** No stratification by organ system,
    so per-organ performance is unknown. ~858 test images would give only 30–40 per
    organ, too thin to analyse.
 
-8. **Yes/no questions dominate.** ~50% of answers are "yes" or "no". Results are always
+9. **Yes/no questions dominate.** ~50% of answers are "yes" or "no". Results are always
    reported split, but the open-ended subset is the more informative half and the
    smaller effective sample.
 
-9. **The generator wastes most of the evidence it is given.** answer-present@10 is 0.587
+10. **The generator wastes most of the evidence it is given.** answer-present@10 is 0.587
    (§7.1) but open-ended exact match is only 0.233 (§7.3) — so when the correct answer
    *is* present in the retrieved captions, the 3B model converts it into a correct answer
    roughly 40% of the time. The bottleneck at this point is generation, not retrieval,
-   which is the strongest argument for the untested 8B comparison in limitation 6.
+   which is the strongest argument for the untested 8B comparison in limitation 7.
 
-10. **Yes/no accuracy is partly a compliance effect, not reasoning.** As §7.3 shows,
+11. **Yes/no accuracy is partly a compliance effect, not reasoning.** As §7.3 shows,
     about a third of the control's gain comes from retrieval making the model answer
     instead of hedge, rather than from making it answer correctly. Any comparison with
     published PathVQA numbers should account for how non-committal responses are scored;

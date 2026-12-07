@@ -17,9 +17,11 @@
       "n_queries": 120,
       "recall_at_k": 1.0,
       "is_ground_truth": true,
-      "p50_ms": 8.07,
-      "p95_ms": 10.23,
-      "mean_ms": 8.48
+      "client_p50_ms": 8.66,
+      "client_p95_ms": 11.05,
+      "server_p50_ms": 5.732,
+      "server_p95_ms": 7.051,
+      "ann_index_used": "0/120"
     },
     {
       "mode": "hnsw",
@@ -28,9 +30,11 @@
       "n_queries": 120,
       "recall_at_k": 1.0,
       "is_ground_truth": false,
-      "p50_ms": 8.16,
-      "p95_ms": 8.26,
-      "mean_ms": 8.16
+      "client_p50_ms": 8.91,
+      "client_p95_ms": 16.99,
+      "server_p50_ms": 0.231,
+      "server_p95_ms": 1.079,
+      "ann_index_used": "120/120"
     },
     {
       "mode": "hnsw",
@@ -39,9 +43,11 @@
       "n_queries": 120,
       "recall_at_k": 1.0,
       "is_ground_truth": false,
-      "p50_ms": 8.09,
-      "p95_ms": 8.21,
-      "mean_ms": 8.1
+      "client_p50_ms": 8.25,
+      "client_p95_ms": 9.74,
+      "server_p50_ms": 0.323,
+      "server_p95_ms": 0.435,
+      "ann_index_used": "120/120"
     },
     {
       "mode": "hnsw",
@@ -50,9 +56,11 @@
       "n_queries": 120,
       "recall_at_k": 1.0,
       "is_ground_truth": false,
-      "p50_ms": 8.1,
-      "p95_ms": 8.31,
-      "mean_ms": 8.14
+      "client_p50_ms": 8.24,
+      "client_p95_ms": 9.17,
+      "server_p50_ms": 0.532,
+      "server_p95_ms": 0.726,
+      "ann_index_used": "120/120"
     },
     {
       "mode": "hnsw",
@@ -61,9 +69,11 @@
       "n_queries": 120,
       "recall_at_k": 1.0,
       "is_ground_truth": false,
-      "p50_ms": 8.11,
-      "p95_ms": 8.29,
-      "mean_ms": 8.25
+      "client_p50_ms": 8.59,
+      "client_p95_ms": 14.51,
+      "server_p50_ms": 0.912,
+      "server_p95_ms": 1.335,
+      "ann_index_used": "120/120"
     }
   ]
 }

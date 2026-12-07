@@ -17,9 +17,26 @@ both halves measured against the same queries:
               Ground truth is the exact sequential scan, obtained by
               disabling index scans for the transaction -- not by a second
               index with different parameters.
-  latency     p50 and p95 per query, measured client-side, so it includes
-              the round trip. At small corpus sizes the round trip
-              dominates and that is itself the finding.
+  latency     measured at TWO levels, because they say different things:
+
+              client-side  wall clock around the call, including driver
+                           overhead and the Unix-socket round trip.
+                           This is what the application feels.
+              server-side  Postgres's own reported Execution Time, i.e.
+                           the search alone.
+
+              Reporting only the client-side figure hides the index
+              entirely at this corpus size: the round trip is ~8 ms and
+              swamps a search that takes well under 1 ms. The two numbers
+              together are the actual result -- see README section 7.4.
+
+NOTE ON MEASURING SERVER-SIDE TIME
+----------------------------------
+Server-side timing uses EXPLAIN (ANALYZE, TIMING OFF). Plain EXPLAIN
+ANALYZE instruments every node and inflated the sequential scan here from
+~9 ms to ~226 ms, a 25x artefact, because a seq scan touches 4,288 rows
+while the HNSW path touches ~10. TIMING OFF reports total execution time
+without per-node instrumentation, so the two plans are comparable.
 
 Requires the indexes to exist:
 
@@ -36,6 +53,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -57,6 +75,9 @@ HNSW_EF = (10, 40, 100, 200)
 IVF_PROBES = (1, 5, 10, 50)
 
 
+EXEC_TIME = re.compile(r"Execution Time: ([\d.]+) ms")
+
+
 def timed_search(conn, qvec, *, k, table, mode, param, caption_field,
                  exclude_image_id):
     t0 = time.perf_counter()
@@ -66,18 +87,60 @@ def timed_search(conn, qvec, *, k, table, mode, param, caption_field,
     return hits, (time.perf_counter() - t0) * 1000.0
 
 
+def server_time(conn, qvec, *, k, table, mode, param) -> tuple[float, bool]:
+    """
+    Postgres's own execution time for the same search, plus whether the
+    plan actually used an ANN index.
+
+    The plan check matters: if the index is missing or the planner
+    declines it, an 'hnsw' row would silently be a sequential scan and
+    would look like proof that the index does nothing.
+    """
+    with conn.cursor() as cur:
+        cur.execute("BEGIN")
+        try:
+            _apply = {"exact": [("SET LOCAL enable_indexscan", "off"),
+                                ("SET LOCAL enable_bitmapscan", "off")],
+                      "hnsw": [("SET LOCAL enable_indexscan", "on"),
+                               ("SET LOCAL hnsw.ef_search", str(param or 40))],
+                      "ivfflat": [("SET LOCAL enable_indexscan", "on"),
+                                  ("SET LOCAL ivfflat.probes",
+                                   str(param or 10))]}[mode]
+            for stmt, val in _apply:
+                cur.execute(f"{stmt} = {val}")
+            cur.execute(
+                f"EXPLAIN (ANALYZE, TIMING OFF, BUFFERS OFF) "
+                f"SELECT image_id FROM {table} "
+                f"ORDER BY embedding <=> %s::vector LIMIT {int(k)}",
+                (qvec.tolist(),))
+            plan = "\n".join(r[0] for r in cur.fetchall())
+        finally:
+            cur.execute("COMMIT")
+    m = EXEC_TIME.search(plan)
+    used_ann = ("hnsw" in plan.lower()) or ("ivfflat" in plan.lower())
+    return (float(m.group(1)) if m else float("nan")), used_ann
+
+
 def run_mode(conn, items, key2vec, *, mode, param, k, table, caption_field,
              truth: dict[int, list[dict]] | None) -> dict:
     """One (mode, param) configuration over every query image."""
-    recalls, lat = [], []
+    recalls, lat, srv = [], [], []
     captured: dict[int, list[dict]] = {}
+    ann_used = 0
 
     for it in items:
+        qv = key2vec[it["image_key"]]
         hits, ms = timed_search(
-            conn, key2vec[it["image_key"]], k=k, table=table, mode=mode,
+            conn, qv, k=k, table=table, mode=mode,
             param=param, caption_field=caption_field,
             exclude_image_id=it["image_id"])
         lat.append(ms)
+
+        s_ms, used = server_time(conn, qv, k=k, table=table, mode=mode,
+                                 param=param)
+        srv.append(s_ms)
+        ann_used += int(used)
+
         if truth is None:
             captured[it["image_id"]] = hits          # we ARE the ground truth
         else:
@@ -92,9 +155,12 @@ def run_mode(conn, items, key2vec, *, mode, param, k, table, caption_field,
         # rather than by measurement. Labelled as such in the output.
         "recall_at_k": 1.0 if truth is None else round(float(np.mean(recalls)), 4),
         "is_ground_truth": truth is None,
-        "p50_ms": round(float(np.percentile(lat, 50)), 2),
-        "p95_ms": round(float(np.percentile(lat, 95)), 2),
-        "mean_ms": round(float(np.mean(lat)), 2),
+        "client_p50_ms": round(float(np.percentile(lat, 50)), 2),
+        "client_p95_ms": round(float(np.percentile(lat, 95)), 2),
+        "server_p50_ms": round(float(np.percentile(srv, 50)), 3),
+        "server_p95_ms": round(float(np.percentile(srv, 95)), 3),
+        # Guards against an 'hnsw' row that silently ran a seq scan.
+        "ann_index_used": f"{ann_used}/{len(items)}",
     }
     return row, captured
 
@@ -162,15 +228,29 @@ def main() -> int:
             rows.append(row)
 
     # ---- report ----------------------------------------------------------
-    print(f"\n{'mode':<10}{'param':>7}{'recall@k':>11}{'p50 ms':>9}"
-          f"{'p95 ms':>9}")
-    print("-" * 46)
+    print(f"\n{'mode':<9}{'param':>6}{'recall@k':>10}"
+          f"{'server p50':>12}{'client p50':>12}{'index used':>12}")
+    print("-" * 61)
     for r in rows:
         param = "--" if r["param"] is None else str(r["param"])
         note = " *" if r["is_ground_truth"] else ""
-        print(f"{r['mode']:<10}{param:>7}{r['recall_at_k']:>11.4f}"
-              f"{r['p50_ms']:>9.2f}{r['p95_ms']:>9.2f}{note}")
-    print("\n* ground truth by definition, not a measurement.")
+        print(f"{r['mode']:<9}{param:>6}{r['recall_at_k']:>10.4f}"
+              f"{r['server_p50_ms']:>11.3f}m{r['client_p50_ms']:>11.2f}m"
+              f"{r['ann_index_used']:>12}{note}")
+    print("\n* recall is 1.0000 by definition for exact, not by measurement.")
+
+    ex = next(r for r in rows if r["mode"] == "exact")
+    ann = [r for r in rows if r["mode"] != "exact"]
+    if ann:
+        best = min(ann, key=lambda r: r["server_p50_ms"])
+        if best["server_p50_ms"] > 0:
+            print(f"\nServer-side speedup of the search itself: "
+                  f"{ex['server_p50_ms'] / best['server_p50_ms']:.1f}x "
+                  f"({ex['server_p50_ms']:.2f} ms -> "
+                  f"{best['server_p50_ms']:.2f} ms).")
+            print(f"Client-side the same change is "
+                  f"{ex['client_p50_ms'] / best['client_p50_ms']:.2f}x -- the "
+                  f"round trip dominates at this corpus size.")
 
     if all(r["recall_at_k"] >= 0.9999 for r in rows):
         print("\nAll configurations achieved perfect recall. At this corpus "
