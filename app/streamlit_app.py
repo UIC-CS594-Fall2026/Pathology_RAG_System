@@ -135,6 +135,13 @@ llm_model = st.sidebar.selectbox(
     help="3B is the primary (8 GB-safe). 8B is used only on a small subset "
          "in the evaluation.")
 
+ood_threshold = st.sidebar.slider(
+    "Out-of-domain cut-off", 0.0, 1.0, R.OOD_THRESHOLD, 0.01,
+    help="An uploaded image whose best match falls below this is flagged as "
+         "probably not pathology. Measured over all 856 held-out test "
+         "images, the worst real one scored 0.827; a logo scored 0.777. "
+         "Set to 0 to disable the check.")
+
 st.sidebar.divider()
 st.sidebar.caption(
     "Retrieval is restricted to the train split and excludes the query "
@@ -212,6 +219,30 @@ with DB.connect() as conn:
     gold_qa = R.fetch_qa(conn, query_image_id) if query_image_id else []
 retrieval_ms = (time.perf_counter() - t0) * 1000
 
+# ---------------------------------------------------------------------------
+# Out-of-domain gate
+# ---------------------------------------------------------------------------
+# Only applied to uploads: a held-out test image is in the corpus's domain by
+# construction, so checking it would only ever produce a false alarm.
+verdict = R.domain_verdict(hits, ood_threshold)
+rejected = (query_image_id is None) and not verdict["in_domain"]
+
+if rejected:
+    st.error(
+        f"**This does not look like a pathology image.**\n\n"
+        f"{verdict['reason'].capitalize()}.\n\n"
+        f"Retrieval returned neighbours anyway — a vector search always "
+        f"returns the *k* closest rows, however far away they are. Nothing "
+        f"in the search itself can say a query does not belong."
+    )
+    override = st.checkbox(
+        "Show the retrieved neighbours and generate anyway",
+        help="The check is a guard against obvious mistakes, not a "
+             "validated classifier: the in-domain side is measured on 856 "
+             "images, the out-of-domain side on one.")
+    if not override:
+        st.stop()
+
 left, right = st.columns([1, 2], gap="large")
 
 with left:
@@ -233,6 +264,9 @@ with left:
 
 with right:
     st.subheader(f"{len(hits)} nearest neighbours from the corpus")
+    if hits and not rejected and query_image_id is None:
+        st.caption(f"Top-1 similarity {verdict['top']:.3f} — above the "
+                   f"{verdict['threshold']:.2f} cut-off.")
     if not hits:
         st.warning("Nothing retrieved.")
     for i, h in enumerate(hits, 1):

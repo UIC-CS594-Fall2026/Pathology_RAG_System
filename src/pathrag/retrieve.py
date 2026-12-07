@@ -212,3 +212,68 @@ def sample_queries(conn, split: str = "test", n: int = 100,
         rows = cur.fetchall()
     return [{"image_id": r[0], "image_key": r[1],
              "image_path": r[2], "n_qa": r[3]} for r in rows]
+
+
+# ---------------------------------------------------------------------------
+# Out-of-domain rejection
+# ---------------------------------------------------------------------------
+#
+# Cosine similarity always returns k neighbours. Nothing in a vector search
+# says "this query does not belong to the corpus" -- upload a photograph of a
+# logo and it will confidently return five pathology slides, and the generator
+# will describe them. The only defence is the similarity itself.
+#
+# THRESHOLD PROVENANCE
+# --------------------
+# Measured over ALL 856 held-out test images (not a sample), top-1 cosine
+# similarity against the 2,599-image train corpus, query image excluded:
+#
+#     minimum        0.8272      <- the worst real pathology image
+#     1st pct        0.8427
+#     5th pct        0.8740
+#     median         0.9333
+#
+# A non-pathology control (the UIC logo, a flat red disc with letters) scored
+# 0.777. The two populations do not overlap on this data. 0.80 sits between
+# them and rejects 0.00% of the 856 real images.
+#
+# WHAT THIS IS NOT
+# ----------------
+# One out-of-domain sample is not a validated detector. The in-domain side is
+# measured properly (n=856); the out-of-domain side is a single point, so the
+# false-ACCEPT rate is unknown -- a photograph of tissue that is not pathology
+# could well score above 0.80. Treat this as a guard against obvious mistakes,
+# not as a classifier. It is deliberately a warning with an override rather
+# than a hard block.
+OOD_THRESHOLD = 0.80
+OOD_INDOMAIN_MIN = 0.8272      # worst real pathology image, n=856
+
+
+def domain_verdict(hits: list[dict], threshold: float = OOD_THRESHOLD) -> dict:
+    """
+    Judge whether a query looks like it belongs to the corpus at all.
+
+    Uses top-1 similarity rather than the mean of k: a query can have one
+    genuine match and four unrelated neighbours (see README 7.3, image
+    4175), and averaging would reject it.
+    """
+    if not hits:
+        return {"in_domain": False, "top": 0.0, "threshold": threshold,
+                "margin": 0.0, "reason": "nothing retrieved"}
+
+    top = max(h["similarity"] for h in hits)
+    ok = top >= threshold
+    return {
+        "in_domain": ok,
+        "top": top,
+        "threshold": threshold,
+        "margin": top - threshold,
+        "reason": (
+            f"top-1 similarity {top:.3f} is at or above the {threshold:.2f} "
+            f"cut-off"
+            if ok else
+            f"top-1 similarity {top:.3f} is below the {threshold:.2f} "
+            f"cut-off; no pathology image in the held-out set scored under "
+            f"{OOD_INDOMAIN_MIN:.3f}"
+        ),
+    }

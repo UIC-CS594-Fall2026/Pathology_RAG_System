@@ -248,6 +248,30 @@ detail.
 - **Worth noting:** the assistant had written the original §7.4 claim, and found its own
   error only because I asked an unrelated question about inspecting the database.
 
+### 14. Out-of-domain rejection — 6 Dec 2026
+- **Asked for:** I asked what happens when a user uploads an image that is not from the
+  test set, and then whether such an image could be rejected.
+- **What the assistant checked first:** rather than answering from the code, it encoded a
+  non-pathology image (the UIC logo) through the real pipeline. The system returned five
+  pathology slides at similarity 0.756–0.777 and would have generated a description from
+  them — there was no rejection mechanism of any kind.
+- **Produced:** `retrieve.domain_verdict()` with a 0.80 cut-off, wired into the demo as a
+  warning with an explicit override; README §7.5; a sidebar control so the threshold can
+  be demonstrated.
+- **How the threshold was chosen:** measured, not guessed. Top-1 similarity was computed
+  for **all 856** held-out test images, not a sample. The lowest any real pathology image
+  scored was 0.8272; the non-pathology control scored 0.777. A 0.80 cut-off rejects
+  0.00% of the 856.
+- **Limitation the assistant stated without being asked:** the in-domain side is measured
+  on 856 images but the out-of-domain side is a single point, so the false-accept rate is
+  unknown. It recommended a warning with an override rather than a hard block, and said
+  so in both the code comment and README §7.5, rather than presenting the guard as a
+  validated classifier.
+- **Correction to an earlier claim:** limitation 5 previously said similarity
+  “thresholding is unsafe” without qualification. That is true for ranking within
+  pathology and false for separating pathology from non-pathology; the limitation now
+  distinguishes the two cases.
+
 ---
 
 ## Still to be logged

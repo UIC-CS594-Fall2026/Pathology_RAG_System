@@ -11,7 +11,7 @@ pathology image.**
 Everything runs locally: Postgres + pgvector for storage and search, PLIP for
 embeddings, and a local LLM via Ollama for generation. No external API calls.
 
-> **Video demonstration:** *(link to be added)*
+> **Video demonstration:** https://youtu.be/xqYdd4WsdDE
 
 ---
 
@@ -630,6 +630,38 @@ index scan (120/120 above) rather than silently falling back to a scan.
 
 ---
 
+### 7.5 Rejecting out-of-domain queries
+
+A vector search always returns *k* rows. Nothing in the search itself can say that a
+query does not belong to the corpus: upload a photograph of a logo and pgvector will
+return the five closest pathology slides, and the generator will describe them. The only
+signal available is the similarity.
+
+Top-1 cosine similarity against the 2,599-image train corpus, over **all 856 held-out
+test images** (query image excluded), against one non-pathology control:
+
+| query | top-1 similarity |
+|---|---|
+| Real pathology — minimum | 0.8272 |
+| Real pathology — 1st percentile | 0.8427 |
+| Real pathology — 5th percentile | 0.8740 |
+| Real pathology — median | 0.9333 |
+| **Non-pathology control** (a flat logo) | **0.777** |
+
+The two populations do not overlap on this data. A cut-off of **0.80** sits between them
+and rejects **0.00%** of the 856 real images; the check is implemented as
+`retrieve.domain_verdict()` and wired into the demo, where an uploaded image below the
+cut-off is flagged before anything is generated.
+
+**This is a guard, not a classifier, and the README should not be read as claiming
+otherwise.** The in-domain side is measured properly (n = 856). The out-of-domain side
+is a *single point*, so the false-accept rate is entirely unknown — a photograph of
+tissue that is not pathology, or a histology-like texture, could plausibly score above
+0.80. That is why the demo warns and offers an override rather than blocking outright.
+Establishing a real threshold needs a labelled out-of-domain set, which was not built.
+
+---
+
 ## 8. Known limitations
 
 1. **Captions are synthesised, not real.** Every description is derived from QA pairs by
@@ -656,8 +688,12 @@ index scan (120/120 above) rather than silently falling back to a scan.
    was trained on pathology images shared on social media; PathVQA images are textbook
    figures with annotations, arrows and panel layouts — a real domain shift.
 
-5. **Similarity scores are compressed.** PLIP similarities occupy a narrow 0.85–0.95
-   band, so absolute scores are weak evidence of relevance and thresholding is unsafe.
+5. **Similarity scores are compressed *within* the domain.** PLIP similarities for real
+   pathology occupy a narrow 0.83–0.99 band, so absolute scores are weak evidence of
+   *which* neighbour is relevant — on the image in §7.3 the correct neighbour scored
+   0.896 against four wrong ones at 0.879–0.885, a gap of eleven thousandths. Ranking
+   within that band is unreliable. Separating pathology from non-pathology is a
+   different and easier question, and §7.5 shows the scores do support it.
 
 6. **Description quality is not measured automatically.** There is no ground-truth
    caption to compare against — that is the premise of the project. Assessing
